@@ -1,5 +1,10 @@
 // Package api is a service providing an HTTP REST API to access gohome and control devices.
 //
+// The API listens on 127.0.0.1:8723. To listen elsewhere, set GOHOME_API_LISTEN
+// and GOHOME_API_TOKEN: every request must then carry "Authorization: Bearer
+// <token>". To allow web pages on other origins to call the API, list them in
+// GOHOME_API_ORIGINS. See security.go.
+//
 // The endpoints supported are:
 //
 // http://localhost:8723/config?path=config - GET configuration or POST to update configuration
@@ -16,7 +21,7 @@
 //
 // http://localhost:8723/events/feed - continuous live stream of events (line delimited)
 //
-// http://localhost:8723/query/{query} - query a service, e.g. http://localhost:8723/query/heating/status
+// http://localhost:8723/query/{query} - POST to query a service, e.g. http://localhost:8723/query/heating/status
 //
 // http://localhost:8723/logs - stream logs, until disconnect
 //
@@ -105,14 +110,21 @@ func query(endpoint string, q string, timeout int64, responses int64, w http.Res
 }
 
 func apiQuery(w http.ResponseWriter, r *http.Request) {
+	// Queries can change things (switch devices, run scripts), so only accept
+	// them by POST: browsers send Origin on every POST, which originGuard checks.
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "query requires POST", http.StatusMethodNotAllowed)
+		return
+	}
 	endpoint := r.URL.Path[len("/query/"):]
-	qvals := r.URL.Query()
-	q := qvals.Get("q")
-	timeout, err := strconv.ParseInt(qvals.Get("timeout"), 10, 32)
+	// parameters may be in the url or a form body
+	q := r.FormValue("q")
+	timeout, err := strconv.ParseInt(r.FormValue("timeout"), 10, 32)
 	if err != nil {
 		timeout = DefaultQueryTimeout
 	}
-	responses, err := strconv.ParseInt(qvals.Get("responses"), 10, 32)
+	responses, err := strconv.ParseInt(r.FormValue("responses"), 10, 32)
 	if err != nil {
 		responses = math.MaxInt64
 	}
@@ -306,7 +318,7 @@ func apiConfig(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, err)
 		return
 	}
-	if !strings.HasPrefix(path, "config") {
+	if path != "config" && !strings.HasPrefix(path, "config/") {
 		err := errors.New("path should begin with config")
 		badRequest(w, err)
 		return
@@ -325,13 +337,10 @@ func apiConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		sout := data
-		if string(sout) != string(value) {
-			// emit event
-			fields := pubsub.Fields{
-				"config": sout,
-			}
-			ev := pubsub.NewEvent(path, fields)
+		if string(data) != string(value) {
+			// emit the yaml as is, as `gohome config` does: services read the
+			// config topic's raw payload.
+			ev := pubsub.NewRawEvent(path, data)
 			ev.SetRetained(true) // config messages are retained
 			services.Publisher.Emit(ev)
 			log.Printf("%s changed, emitted config event", path)
@@ -380,29 +389,20 @@ func (service loggingHandler) ServeHTTP(w http.ResponseWriter, req *http.Request
 	service.Handler.ServeHTTP(w, req)
 }
 
-func httpEndpoint() {
+func httpEndpoint() error {
+	opts, err := accessOptionsFromEnv()
+	if err != nil {
+		return err
+	}
 	// disabled logger as this prevents ResponseWriter.Flush being accessed
 	// handler := handlers.LoggingHandler(os.Stdout, router())
 	var handler http.Handler = router()
 	handler = loggingHandler{Handler: handler}
-	// Allow CORS+http auth (so the api can be placed behind http auth)
-	corsHandler := CORSHandler{Handler: handler}
-	corsHandler.SupportsCredentials = true
-	corsHandler.AllowHeaders = func(headers []string) bool {
-		for _, header := range headers {
-			if header != "accept" && header != "authorization" {
-				return false
-			}
-		}
-		return true
-	}
-	http.Handle("/", corsHandler)
-	addr := ":8723"
-	log.Println("Listening on " + addr)
-	err := http.ListenAndServe(addr, nil)
-	if err != nil {
-		log.Fatalln(err)
-	}
+	// Serve only the api's own routes, not http.DefaultServeMux, which other
+	// services in the same process may add to.
+	handler = newHandler(opts, handler)
+	log.Println("Listening on " + opts.listen)
+	return http.ListenAndServe(opts.listen, handler)
 }
 
 var configurations map[string][]byte = map[string][]byte{}
@@ -425,6 +425,5 @@ func recordEvents() {
 // Run the service
 func (service *Service) Run() error {
 	go recordEvents()
-	httpEndpoint()
-	return nil
+	return httpEndpoint()
 }
