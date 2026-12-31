@@ -77,6 +77,16 @@
                   default = [ ];
                   description = "List of gohome services to enable";
                 };
+                scripts = mkOption {
+                  type = types.str;
+                  default = "";
+                  description = "Absolute path of the directory of scripts the script query and Script() action may run (GOHOME_SCRIPTS). Empty disables running scripts.";
+                };
+                environmentFile = mkOption {
+                  type = types.nullOr types.str;
+                  default = null;
+                  description = "File of extra environment variables for the services, such as GOHOME_API_TOKEN, to keep them out of the Nix store.";
+                };
               };
             };
             config = mkMerge [
@@ -108,13 +118,17 @@
                               "GOHOME_MQTT=${cfg.mqtt}"
                               "GOHOME_API=http://localhost:8723/"
                               "PATH=${cfg.path}"
-                            ];
+                            ]
+                            ++ optional (cfg.scripts != "") "GOHOME_SCRIPTS=${cfg.scripts}";
                             ExecStart = "${pkg}/bin/gohome run ${n}";
                             Restart = "always";
                             RestartSec = "5s";
                             WatchdogSec = "120s";
                             Type = "notify";
                             NotifyAccess = "main";
+                          }
+                          // optionalAttrs (cfg.environmentFile != null) {
+                            EnvironmentFile = cfg.environmentFile;
                           };
                         } // cfg.extraServiceOptions;
                       }
