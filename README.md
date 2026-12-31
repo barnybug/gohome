@@ -72,7 +72,11 @@ https://github.com/barnybug/gohome/blob/main/config.yml
 
 Edit this to match your setup and upload:
 
-    $ curl -XPOST localhost:8723/config?path=config --data-binary config.yml
+    $ gohome config config config.yml
+
+or via the api:
+
+    $ curl -XPOST localhost:8723/config?path=config --data-binary @config.yml
 
 ## Running
 
@@ -98,6 +102,26 @@ The 'services' don't necessarily have to be gohome itself - you can add
 scripts to the system of your own crafting. The `script` service can wrap
 external scripts and passes on any events printing to stdout by the external
 script into gohome, allowing quick and easy integration.
+
+## Security
+
+Anything that can publish to the MQTT broker can control gohome, so restrict
+access to the broker. In addition:
+
+- The `script` query (e.g. via jabber, sms, telegram or the api) and the
+  automata `Script()` action run programs from the directory named by the
+  `GOHOME_SCRIPTS` environment variable, which must be an absolute path. If it
+  is unset, running scripts is disabled. Arguments are limited to plain words.
+  (The `general.scripts` config setting is ignored.)
+- Queries by jabber are only accepted from the bare JIDs listed in
+  `jabber.allow`, and by sms from the numbers in `sms.allow` (by default, only
+  `sms.telephone`).
+- The api listens on `127.0.0.1:8723`. To listen on another address
+  (`GOHOME_API_LISTEN`, e.g. `:8723`), set `GOHOME_API_TOKEN`: every request then
+  needs `Authorization: Bearer <token>`, which the `gohome` command line sends
+  when `GOHOME_API_TOKEN` is set in its environment. Web pages may only call the
+  api from the origins listed in `GOHOME_API_ORIGINS` (comma-separated, e.g.
+  `https://home.example.org`). Queries must be sent by POST.
 
 ## Building from source
 
