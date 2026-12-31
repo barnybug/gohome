@@ -523,9 +523,6 @@ func publishState(device, state, trigger string) {
 func (self *Service) Init() error {
 	self.defineFunctions()
 	self.config = services.WaitForConfig()
-	if services.Config.General.Scripts != "" {
-		log.Printf("Ignoring general.scripts in config: set %s in the service environment instead", ScriptsEnv)
-	}
 	if _, err := scriptsDir(); err != nil {
 		log.Println(err)
 	}

@@ -112,10 +112,6 @@ type GeneralEmailConf struct {
 
 type GeneralConf struct {
 	Email GeneralEmailConf
-	// Deprecated: ignored. The scripts directory is taken from the
-	// GOHOME_SCRIPTS environment variable, so it cannot be changed by
-	// publishing config.
-	Scripts string
 }
 
 type GooglehomeConf struct {

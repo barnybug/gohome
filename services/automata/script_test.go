@@ -6,9 +6,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-
-	"github.com/barnybug/gohome/config"
-	"github.com/barnybug/gohome/services"
 )
 
 func writeEchoScript(t *testing.T) string {
@@ -36,9 +33,6 @@ func TestScriptCollapsesSpaces(t *testing.T) {
 
 func TestScriptDisabledWithoutEnv(t *testing.T) {
 	t.Setenv(ScriptsEnv, "")
-	// the old config setting must have no effect
-	services.Config = &config.Config{}
-	services.Config.General.Scripts = "/bin"
 	_, err := script("sh -c id")
 	assert.Equal(t, errScriptsDisabled, err)
 }
