@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -16,8 +17,8 @@ func fmtFatalf(format string, v ...interface{}) {
 	os.Exit(1)
 }
 
-func stream(path string, params url.Values) {
-	resp, err := request(path, params)
+func stream(method, path string, params url.Values) {
+	resp, err := request(method, path, params)
 	if err != nil {
 		if strings.HasSuffix(err.Error(), " EOF") { // yuck
 			fmtFatalf("Server disconnected\n")
@@ -49,17 +50,37 @@ func stream(path string, params url.Values) {
 	}
 }
 
-func request(path string, params url.Values) (*http.Response, error) {
+// request calls the api: GET with params in the url, or POST with them as a
+// form. GOHOME_API may include http auth (http://user:pass@host:8723); if
+// GOHOME_API_TOKEN is set it is sent as a bearer token.
+func request(method, path string, params url.Values) (*http.Response, error) {
 	if os.Getenv("GOHOME_API") == "" {
 		fmtFatalf("Set GOHOME_API to the gohome api url.")
 	}
-	// add http auth
 	api := os.Getenv("GOHOME_API")
-	uri := fmt.Sprintf("%s/%s", api, path)
-	if len(params) > 0 {
+	uri := fmt.Sprintf("%s/%s", strings.TrimRight(api, "/"), path)
+	var body io.Reader
+	if method == http.MethodPost {
+		body = strings.NewReader(params.Encode())
+	} else if len(params) > 0 {
 		uri += "?" + params.Encode()
 	}
-	resp, err := http.Get(uri)
+	req, err := http.NewRequest(method, uri, body)
+	if err != nil {
+		return nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	if token := os.Getenv("GOHOME_API_TOKEN"); token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err == nil && resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		return nil, fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(msg)))
+	}
 	return resp, err
 }
 
@@ -71,5 +92,5 @@ func query(first string, rest []string, params url.Values) {
 	}
 
 	path := fmt.Sprintf("query/%s", first)
-	stream(path, u)
+	stream(http.MethodPost, path, u)
 }

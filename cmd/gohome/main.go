@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/http"
 	"net/url"
 	"os"
 
@@ -194,7 +195,7 @@ func main() {
 		}
 		query(ps[0], ps[1:], url.Values{"timeout": {"5000"}, "responses": {"1"}})
 	case "logs":
-		stream("logs", emptyParams)
+		stream(http.MethodGet, "logs", emptyParams)
 	}
 }
 
@@ -213,7 +214,7 @@ func commandSwitch(ps []string) {
 		command = "on"
 	}
 	params["command"] = []string{command}
-	resp, err := request("devices/control", params)
+	resp, err := request(http.MethodGet, "devices/control", params)
 	if err != nil {
 		fmtFatalf("error: %s\n", err)
 	}
