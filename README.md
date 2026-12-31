@@ -112,7 +112,6 @@ access to the broker. In addition:
   automata `Script()` action run programs from the directory named by the
   `GOHOME_SCRIPTS` environment variable, which must be an absolute path. If it
   is unset, running scripts is disabled. Arguments are limited to plain words.
-  (The `general.scripts` config setting is ignored.)
 - Queries by jabber are only accepted from the bare JIDs listed in
   `jabber.allow`, and by sms from the numbers in `sms.allow` (by default, only
   `sms.telephone`).
