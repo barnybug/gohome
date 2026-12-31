@@ -1,22 +1,42 @@
 package googlehome
 
 import (
+	"bytes"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/RangelReale/osin"
 	"github.com/barnybug/gohome/config"
 	"github.com/barnybug/gohome/pubsub"
 	"github.com/barnybug/gohome/services"
 	"github.com/stretchr/testify/assert"
 )
 
+// testStorage holds a valid token "xyz" and an expired token "old".
+func testStorage() *FileStorage {
+	storage := NewFileStorage()
+	storage.Access["xyz"] = &osin.AccessData{
+		AccessToken: "xyz",
+		CreatedAt:   time.Now(),
+		ExpiresIn:   3600,
+	}
+	storage.Access["old"] = &osin.AccessData{
+		AccessToken: "old",
+		CreatedAt:   time.Now().Add(-2 * time.Hour),
+		ExpiresIn:   3600,
+	}
+	return storage
+}
+
 func TestMissingAuthorization(t *testing.T) {
 	req, _ := http.NewRequest("POST", "/actions", nil)
 	rr := httptest.NewRecorder()
-	handler := http.HandlerFunc(actionsEndpoint)
-	handler.ServeHTTP(rr, req)
+	actionsEndpoint(rr, req, testStorage())
 
 	assert.Equal(t, http.StatusUnauthorized, rr.Code)
 }
@@ -25,10 +45,54 @@ func TestBadAuthorization(t *testing.T) {
 	req, _ := http.NewRequest("POST", "/actions", nil)
 	req.Header.Add("Authorization", "xyz")
 	rr := httptest.NewRecorder()
-	handler := http.HandlerFunc(actionsEndpoint)
-	handler.ServeHTTP(rr, req)
+	actionsEndpoint(rr, req, testStorage())
 
 	assert.Equal(t, http.StatusUnauthorized, rr.Code)
+}
+
+func TestInvalidTokens(t *testing.T) {
+	services.Config = config.ExampleConfig
+
+	tests := map[string]string{
+		"":        "Authorization token invalid",
+		"unknown": "Authorization token invalid",
+		"old":     "Authorization token expired",
+	}
+	for token, message := range tests {
+		body := `{"inputs":[{"intent":"action.devices.SYNC"}],"requestId":"1"}`
+		req, _ := http.NewRequest("POST", "/actions", strings.NewReader(body))
+		req.Header.Add("Authorization", "Bearer "+token)
+		rr := httptest.NewRecorder()
+		actionsEndpoint(rr, req, testStorage())
+
+		assert.Equal(t, http.StatusUnauthorized, rr.Code, "token %q", token)
+		assert.Contains(t, rr.Body.String(), message, "token %q", token)
+	}
+}
+
+func TestStorageDoesNotLogTokens(t *testing.T) {
+	// storage persists to the working directory
+	cwd, err := os.Getwd()
+	assert.NoError(t, err)
+	assert.NoError(t, os.Chdir(t.TempDir()))
+	defer os.Chdir(cwd)
+
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	defer log.SetOutput(os.Stderr)
+
+	storage := NewFileStorage()
+	storage.SaveAuthorize(&osin.AuthorizeData{Code: "sensitive-code"})
+	storage.LoadAuthorize("sensitive-code")
+	storage.RemoveAuthorize("sensitive-code")
+	storage.SaveAccess(&osin.AccessData{AccessToken: "sensitive-access", RefreshToken: "sensitive-refresh"})
+	storage.LoadAccess("sensitive-access")
+	storage.LoadRefresh("sensitive-refresh")
+	storage.RemoveRefresh("sensitive-refresh")
+	storage.RemoveAccess("sensitive-access")
+
+	assert.Contains(t, logs.String(), "LoadAccess")
+	assert.NotContains(t, logs.String(), "sensitive")
 }
 
 func TestSync(t *testing.T) {
@@ -38,8 +102,7 @@ func TestSync(t *testing.T) {
 	req, _ := http.NewRequest("POST", "/actions", strings.NewReader(body))
 	req.Header.Add("Authorization", "Bearer xyz")
 	rr := httptest.NewRecorder()
-	handler := http.HandlerFunc(actionsEndpoint)
-	handler.ServeHTTP(rr, req)
+	actionsEndpoint(rr, req, testStorage())
 
 	assert.Equal(t, http.StatusOK, rr.Code)
 	assert.Equal(t, ApplicationJson, rr.Header().Get("Content-Type"))
@@ -55,8 +118,7 @@ func TestQueryLight(t *testing.T) {
 	req, _ := http.NewRequest("POST", "/actions", strings.NewReader(body))
 	req.Header.Add("Authorization", "Bearer xyz")
 	rr := httptest.NewRecorder()
-	handler := http.HandlerFunc(actionsEndpoint)
-	handler.ServeHTTP(rr, req)
+	actionsEndpoint(rr, req, testStorage())
 
 	assert.Equal(t, http.StatusOK, rr.Code)
 	assert.Equal(t, ApplicationJson, rr.Header().Get("Content-Type"))
@@ -77,8 +139,7 @@ func TestQueryThermostat(t *testing.T) {
 	req, _ := http.NewRequest("POST", "/actions", strings.NewReader(body))
 	req.Header.Add("Authorization", "Bearer xyz")
 	rr := httptest.NewRecorder()
-	handler := http.HandlerFunc(actionsEndpoint)
-	handler.ServeHTTP(rr, req)
+	actionsEndpoint(rr, req, testStorage())
 
 	assert.Equal(t, http.StatusOK, rr.Code)
 	assert.Equal(t, ApplicationJson, rr.Header().Get("Content-Type"))

@@ -4,6 +4,7 @@ import (
 	"encoding/gob"
 	"log"
 	"os"
+	"sync"
 
 	"github.com/RangelReale/osin"
 )
@@ -16,6 +17,7 @@ func init() {
 }
 
 type FileStorage struct {
+	mu        sync.Mutex // guards the maps below
 	clients   map[string]osin.Client
 	Authorize map[string]*osin.AuthorizeData
 	Access    map[string]*osin.AccessData
@@ -42,6 +44,8 @@ func (s *FileStorage) Close() {
 
 func (s *FileStorage) GetClient(id string) (osin.Client, error) {
 	log.Printf("GetClient: %s\n", id)
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if c, ok := s.clients[id]; ok {
 		return c, nil
 	}
@@ -50,19 +54,25 @@ func (s *FileStorage) GetClient(id string) (osin.Client, error) {
 
 func (s *FileStorage) SetClient(id string, client osin.Client) error {
 	log.Printf("SetClient: %s\n", id)
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.clients[id] = client
 	return nil
 }
 
 func (s *FileStorage) SaveAuthorize(data *osin.AuthorizeData) error {
-	log.Printf("SaveAuthorize: %s\n", data.Code)
+	log.Println("SaveAuthorize")
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.Authorize[data.Code] = data
-	s.Persist()
+	s.persist()
 	return nil
 }
 
 func (s *FileStorage) LoadAuthorize(code string) (*osin.AuthorizeData, error) {
-	log.Printf("LoadAuthorize: %s\n", code)
+	log.Println("LoadAuthorize")
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if d, ok := s.Authorize[code]; ok {
 		return d, nil
 	}
@@ -70,24 +80,30 @@ func (s *FileStorage) LoadAuthorize(code string) (*osin.AuthorizeData, error) {
 }
 
 func (s *FileStorage) RemoveAuthorize(code string) error {
-	log.Printf("RemoveAuthorize: %s\n", code)
+	log.Println("RemoveAuthorize")
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	delete(s.Authorize, code)
-	s.Persist()
+	s.persist()
 	return nil
 }
 
 func (s *FileStorage) SaveAccess(data *osin.AccessData) error {
-	log.Printf("SaveAccess: %s\n", data.AccessToken)
+	log.Println("SaveAccess")
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.Access[data.AccessToken] = data
 	if data.RefreshToken != "" {
 		s.Refresh[data.RefreshToken] = data.AccessToken
 	}
-	s.Persist()
+	s.persist()
 	return nil
 }
 
 func (s *FileStorage) LoadAccess(code string) (*osin.AccessData, error) {
-	log.Printf("LoadAccess: %s\n", code)
+	log.Println("LoadAccess")
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if d, ok := s.Access[code]; ok {
 		return d, nil
 	}
@@ -95,28 +111,42 @@ func (s *FileStorage) LoadAccess(code string) (*osin.AccessData, error) {
 }
 
 func (s *FileStorage) RemoveAccess(code string) error {
-	log.Printf("RemoveAccess: %s\n", code)
+	log.Println("RemoveAccess")
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	delete(s.Access, code)
-	s.Persist()
+	s.persist()
 	return nil
 }
 
 func (s *FileStorage) LoadRefresh(code string) (*osin.AccessData, error) {
-	log.Printf("LoadRefresh: %s\n", code)
-	if d, ok := s.Refresh[code]; ok {
+	log.Println("LoadRefresh")
+	s.mu.Lock()
+	d, ok := s.Refresh[code]
+	s.mu.Unlock()
+	if ok {
 		return s.LoadAccess(d)
 	}
 	return nil, osin.ErrNotFound
 }
 
 func (s *FileStorage) RemoveRefresh(code string) error {
-	log.Printf("RemoveRefresh: %s\n", code)
+	log.Println("RemoveRefresh")
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	delete(s.Refresh, code)
-	s.Persist()
+	s.persist()
 	return nil
 }
 
 func (s *FileStorage) Persist() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.persist()
+}
+
+// persist writes the tokens to disk. s.mu must be held.
+func (s *FileStorage) persist() {
 	w, err := os.Create("oauth.data")
 	if err != nil {
 		log.Printf("Error persisting: %s", err)
@@ -131,6 +161,8 @@ func (s *FileStorage) Persist() {
 }
 
 func (s *FileStorage) Restore() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	r, err := os.Open("oauth.data")
 	if err != nil {
 		if os.IsNotExist(err) {

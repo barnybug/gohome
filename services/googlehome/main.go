@@ -257,15 +257,18 @@ func errorResponse(w http.ResponseWriter, code int, err error, message string) {
 	}
 }
 
-func checkAuthorization(r *http.Request) error {
+func checkAuthorization(r *http.Request, storage osin.Storage) error {
 	auth := r.Header.Get("Authorization")
 	if !strings.HasPrefix(auth, "Bearer ") {
 		return errors.New("Authorization header invalid")
 	}
 	token := auth[7:]
-	// TODO check token
-	if token == "" {
+	access, err := storage.LoadAccess(token)
+	if err != nil {
 		return errors.New("Authorization token invalid")
+	}
+	if access.IsExpired() {
+		return errors.New("Authorization token expired")
 	}
 	return nil
 }
@@ -452,8 +455,8 @@ func processInput(w http.ResponseWriter, requestId string, input ActionRequestIn
 	w.Write([]byte("\n"))
 }
 
-func actionsEndpoint(w http.ResponseWriter, r *http.Request) {
-	err := checkAuthorization(r)
+func actionsEndpoint(w http.ResponseWriter, r *http.Request, storage osin.Storage) {
+	err := checkAuthorization(r, storage)
 	if err != nil {
 		errorResponse(w, http.StatusUnauthorized, err, "Authorization failed")
 		return
@@ -568,7 +571,9 @@ func (self *Service) Run() error {
 		}
 		osin.OutputJSON(resp, w, r)
 	})
-	http.HandleFunc("/actions", actionsEndpoint)
+	http.HandleFunc("/actions", func(w http.ResponseWriter, r *http.Request) {
+		actionsEndpoint(w, r, storage)
+	})
 	http.ListenAndServe(":8085", loggingHandler{http.DefaultServeMux})
 	return nil
 }
