@@ -80,8 +80,12 @@ irrigation:
 jabber:
   jid: myjabberid@gmail.com/gohome
   pass: password
+  # only these users may send queries
+  allow: [me@example.com]
 sms:
   telephone: '+441234567890'
+  # only these numbers may send queries (default: telephone)
+  allow: ['+441234567890']
 twitter:
   auth:
     consumer_key: xxx
