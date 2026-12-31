@@ -40,7 +40,7 @@
           with lib;
           let
             cfg = config.programs.gohome;
-            pkg = self.packages.${pkgs.hostPlatform.system}.default;
+            pkg = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
             serviceOptionsType =
               with types;
               let
