@@ -1,6 +1,7 @@
 // Service to send and receive SMS messages via a GSM modem/USB dongle. This
 // allows you to text alerts to your phone on events in the house, and also to
-// command the house by text.
+// command the house by text, from the numbers listed in sms.allow (or if that
+// is empty, from sms.telephone).
 //
 // Tested with the ZTE MF110/MF627/MF636 (available some time under Three in the
 // UK as a 3G dongle).
@@ -10,6 +11,7 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
+	"strings"
 
 	"github.com/barnybug/gohome/pubsub"
 	"github.com/barnybug/gohome/services"
@@ -26,6 +28,40 @@ func expandDevName() string {
 		return matches[0]
 	}
 	return ""
+}
+
+func normalizeNumber(number string) string {
+	return strings.Map(func(r rune) rune {
+		if strings.ContainsRune(" -()", r) {
+			return -1
+		}
+		return r
+	}, number)
+}
+
+// isAllowed reports whether messages from a telephone number may run queries:
+// those listed in sms.allow, or if that is empty, sms.telephone.
+func isAllowed(number string) bool {
+	allow := services.Config.SMS.Allow
+	if len(allow) == 0 {
+		allow = []string{services.Config.SMS.Telephone}
+	}
+	number = normalizeNumber(number)
+	for _, allowed := range allow {
+		if allowed = normalizeNumber(allowed); allowed != "" && number == allowed {
+			return true
+		}
+	}
+	return false
+}
+
+func receiveMessage(telephone, body string) {
+	fmt.Printf("Message from %s: %s\n", telephone, body)
+	if !isAllowed(telephone) {
+		log.Printf("Ignoring message from %s: not in sms.allow", telephone)
+		return
+	}
+	services.SendQuery(body, "sms", telephone, "alert")
 }
 
 func sendMessage(ev *pubsub.Event) {
@@ -65,8 +101,7 @@ func (self *Service) Run() error {
 	if err == nil {
 		for _, msg := range *msgs {
 			if msg.Status == "REC UNREAD" {
-				fmt.Printf("Message from %s: %s\n", msg.Telephone, msg.Body)
-				services.SendQuery(msg.Body, "sms", msg.Telephone, "alert")
+				receiveMessage(msg.Telephone, msg.Body)
 			}
 			// delete - any unread have been read
 			modem.DeleteMessage(msg.Index)
@@ -89,8 +124,7 @@ func (self *Service) Run() error {
 			case gogsmmodem.MessageNotification:
 				msg, err := modem.GetMessage(p.Index)
 				if err == nil {
-					fmt.Printf("Message from %s: %s\n", msg.Telephone, msg.Body)
-					services.SendQuery(msg.Body, "sms", msg.Telephone, "alert")
+					receiveMessage(msg.Telephone, msg.Body)
 					modem.DeleteMessage(p.Index)
 				}
 			}

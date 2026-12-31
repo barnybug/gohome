@@ -2,7 +2,8 @@
 // activity.
 //
 // To authorise a user to talk to this jabber user, login manually as the user
-// and add them as you would normally.
+// and add them as you would normally, and list their bare JID (user@host) under
+// jabber.allow in the config. Messages from anyone not listed are ignored.
 package jabber
 
 import (
@@ -30,6 +31,22 @@ func (self *Service) ID() string {
 
 func IsSelf(from string) bool {
 	return strings.HasPrefix(from, services.Config.Jabber.Jid)
+}
+
+// bareJID strips the resource from a JID: user@host/resource -> user@host.
+func bareJID(jid string) string {
+	return strings.ToLower(strings.SplitN(jid, "/", 2)[0])
+}
+
+// IsAllowed reports whether messages from a JID may run queries.
+func IsAllowed(from string) bool {
+	from = bareJID(from)
+	for _, allowed := range services.Config.Jabber.Allow {
+		if from == bareJID(allowed) {
+			return true
+		}
+	}
+	return false
 }
 
 type JabberClient struct {
@@ -117,6 +134,10 @@ func (self *Service) Run() error {
 			switch v := chat.(type) {
 			case xmpp.Chat:
 				if v.Text == "" || IsSelf(v.Remote) {
+					continue
+				}
+				if !IsAllowed(v.Remote) {
+					log.Printf("Ignoring message from %s: not in jabber.allow", v.Remote)
 					continue
 				}
 

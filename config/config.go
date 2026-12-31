@@ -149,6 +149,9 @@ type IrrigationConf struct {
 type JabberConf struct {
 	Jid  string
 	Pass string
+	// Bare JIDs (user@host) whose messages are run as queries. Messages
+	// from anyone else are ignored.
+	Allow []string
 }
 
 type MastodonConf struct {
@@ -179,6 +182,9 @@ type ProcessConf struct {
 type SMSConf struct {
 	Device    string
 	Telephone string
+	// Telephone numbers whose messages are run as queries. When empty, only
+	// Telephone is allowed. Messages from anyone else are ignored.
+	Allow []string
 }
 
 type TwitterConf struct {
