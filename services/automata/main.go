@@ -21,7 +21,10 @@
 //
 // The automata are configured via yaml configuration format configured under:
 //
-// http://localhost:8723/config?path=gohome/config/automata
+// http://localhost:8723/config?path=config/automata
+//
+// The `script` query and Script() action run programs from the directory named
+// by the GOHOME_SCRIPTS environment variable (see script.go).
 //
 // An example of the configuration is available in the gohome github repository.
 //
@@ -37,7 +40,6 @@ import (
 	"log"
 	"math/rand"
 	"os/exec"
-	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -521,6 +523,12 @@ func publishState(device, state, trigger string) {
 func (self *Service) Init() error {
 	self.defineFunctions()
 	self.config = services.WaitForConfig()
+	if services.Config.General.Scripts != "" {
+		log.Printf("Ignoring general.scripts in config: set %s in the service environment instead", ScriptsEnv)
+	}
+	if _, err := scriptsDir(); err != nil {
+		log.Println(err)
+	}
 	self.automataConfig = services.NewConfigWaiter(pubsub.Exact("config/automata"))
 	// wait for first automata config
 	self.automataConfig.Wait()
@@ -737,32 +745,6 @@ func (self *Service) Script(args ...interface{}) (interface{}, error) {
 	cmd = context.Format(cmd)
 	asyncScript(cmd)
 	return nil, nil
-}
-
-func script(command string) (string, error) {
-	args := strings.Split(command, " ")
-	name := path.Base(args[0])
-	if name == "" {
-		return "", errors.New("Expected a script name argument")
-	}
-	args = args[1:]
-	cmd := path.Join(util.ExpandUser(services.Config.General.Scripts), name)
-	log.Println("Running script:", cmd)
-	output, err := exec.Command(cmd, args...).CombinedOutput()
-	return string(output), err
-}
-
-func asyncScript(command string) {
-	// run non-blocking
-	go func() {
-		output, err := script(command)
-		output = strings.TrimSpace(output)
-		if err != nil {
-			log.Printf("Script '%s' failed: %s\n%s", command, err, output)
-			return
-		}
-		log.Printf("Script '%s' successful: %s", command, output)
-	}()
 }
 
 // action functions
