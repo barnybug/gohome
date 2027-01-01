@@ -167,7 +167,7 @@ func SetupBroker(name string) {
 	// create Publisher
 	url := os.Getenv("GOHOME_MQTT")
 	if url == "" {
-		log.Fatalln("Set GOHOME_MQTT to the mqtt server. eg: tcp://127.0.0.1:1883")
+		log.Fatalln("Set GOHOME_MQTT to the mqtt server. eg: tcp://127.0.0.1:1883 or tcps://user:password@host:8883")
 	}
 
 	broker := mqtt.NewBroker(url, name)

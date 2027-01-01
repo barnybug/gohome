@@ -65,7 +65,7 @@
                 mqtt = mkOption {
                   type = types.str;
                   default = "tcp://mqtt:1883";
-                  description = "mqtt url";
+                  description = "mqtt url (GOHOME_MQTT): tcp://host:port, or tcps://host:port for TLS. If it needs a username and password, set GOHOME_MQTT in environmentFile instead, which overrides this.";
                 };
                 path = mkOption {
                   type = types.str;
@@ -85,7 +85,7 @@
                 environmentFile = mkOption {
                   type = types.nullOr types.str;
                   default = null;
-                  description = "File of extra environment variables for the services, such as GOHOME_API_TOKEN, to keep them out of the Nix store.";
+                  description = "File of extra environment variables for the services, such as GOHOME_API_TOKEN or a GOHOME_MQTT with a password, to keep them out of the Nix store.";
                 };
               };
             };

@@ -84,6 +84,18 @@ gohome runs as a set of distributed and independent processes/services. They
 can run across different hosts connecting to the same network, with the pubsub
 bus (MQTT) connecting all the components together.
 
+Set `GOHOME_MQTT` to the url of the MQTT broker, `tcp://host:port`, or
+`tcps://host:port` to connect with TLS. If the broker needs a username and
+password, include them in the url:
+
+    $ export GOHOME_MQTT=tcps://user:password@mqtt:8883
+
+Special characters in the username and password must be percent-encoded, e.g.
+`p@ss/word` as `p%40ss%2Fword`. With TLS, the broker's certificate must be valid
+for the host name, and signed by a CA the system trusts. To use your own CA, add
+it to those, or set `SSL_CERT_FILE` to a file of all the CA certificates to trust
+(services use these for https too).
+
 To manually run a gohome service:
 
     $ gohome run <service>
@@ -108,6 +120,11 @@ script into gohome, allowing quick and easy integration.
 Anything that can publish to the MQTT broker can control gohome, so restrict
 access to the broker. In addition:
 
+- Use `tcps://` in `GOHOME_MQTT` if it has a password and the broker is on
+  another host: `tcp://` sends the password unencrypted. Keep the password out of
+  the systemd unit by setting `GOHOME_MQTT` in an `EnvironmentFile` only you can
+  read (`environmentFile` in the home-manager module), which overrides the unit's
+  own setting.
 - The `script` query (e.g. via jabber, sms, telegram or the api) and the
   automata `Script()` action run programs from the directory named by the
   `GOHOME_SCRIPTS` environment variable, which must be an absolute path. If it

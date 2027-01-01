@@ -7,7 +7,8 @@ Environment="GOHOME_MQTT=tcp://mqtt:1883"
 Environment="GOHOME_API=..."
 # Directory of scripts the script query and Script() action may run.
 #Environment="GOHOME_SCRIPTS=%h/scripts"
-# Secrets such as GOHOME_API_TOKEN=...
+# Secrets such as GOHOME_API_TOKEN=..., or GOHOME_MQTT=tcps://user:password@mqtt:8883
+# (overrides the above).
 #EnvironmentFile=%h/.config/gohome/env
 Type=notify
 ExecStart=%h/bin/armv7l/gohome run %i

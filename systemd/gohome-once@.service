@@ -4,6 +4,8 @@ Description=gohome once %i
 [Service]
 Environment="GOHOME_MQTT=tcp://mqtt:1883"
 Environment="GOHOME_API=..."
+# Secrets such as GOHOME_MQTT=tcps://user:password@mqtt:8883 (overrides the above).
+#EnvironmentFile=%h/.config/gohome/env
 Type=oneshot
 ExecStart=%h/bin/armv7l/gohome run %i
 Restart=on-failure
