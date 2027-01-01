@@ -12,9 +12,32 @@ import (
 
 type eventFilter func(*pubsub.Event) bool
 
+// channelSize is how many events a channel holds before publishHandler blocks.
+const channelSize = 16
+
+// eventChannel passes on the events matching topics. C is nil while still
+// subscribing: nothing can be reading it yet, so events are held in pending.
 type eventChannel struct {
-	C      chan *pubsub.Event
-	topics []pubsub.Topic
+	C       chan *pubsub.Event
+	pending []*pubsub.Event
+	topics  []pubsub.Topic
+}
+
+func (ch *eventChannel) send(event *pubsub.Event) {
+	if ch.C == nil {
+		ch.pending = append(ch.pending, event)
+		return
+	}
+	ch.C <- event
+}
+
+// open creates C, holding the pending events.
+func (ch *eventChannel) open() {
+	ch.C = make(chan *pubsub.Event, len(ch.pending)+channelSize)
+	for _, event := range ch.pending {
+		ch.C <- event
+	}
+	ch.pending = nil
 }
 
 // How long to wait for the broker to acknowledge a (un)subscribe. The client can
@@ -30,7 +53,7 @@ const ackTimeout = 10 * time.Second
 // publishHandler passes each message on to all the channels it matches.
 type Subscriber struct {
 	broker       *Broker
-	channels     []eventChannel
+	channels     []*eventChannel
 	channelsLock sync.Mutex
 	// topicCount is the number of channels wanting each mqtt topic
 	topicCount map[string]int
@@ -48,6 +71,10 @@ func (self *Subscriber) ID() string {
 	return self.broker.Id()
 }
 
+// publishHandler passes a message on to the channels it matches. While it is
+// blocked on a full channel, the client handles nothing else, including
+// acknowledgements, and its Unsubscribe deadlocks. So the broker's subscriptions
+// must not be changed while waiting for something to read a channel.
 func (self *Subscriber) publishHandler(client MQTT.Client, msg MQTT.Message) {
 	topic := msg.Topic()[7:] // skip "gohome/"
 	body := string(msg.Payload())
@@ -62,7 +89,7 @@ func (self *Subscriber) publishHandler(client MQTT.Client, msg MQTT.Message) {
 		for _, t := range ch.topics {
 			if t.Match(topic) {
 				// fmt.Printf("Sending to: %+v\n", ch.topics)
-				ch.C <- event
+				ch.send(event)
 				break
 			}
 		}
@@ -212,19 +239,21 @@ func topicsToMqtt(topics []pubsub.Topic) []string {
 	return ret
 }
 
-func (self *Subscriber) addChannel(topics []pubsub.Topic) eventChannel {
+func (self *Subscriber) addChannel(topics []pubsub.Topic) *eventChannel {
 	self.subscribeLock.Lock()
 	defer self.subscribeLock.Unlock()
 
-	ch := eventChannel{
-		C:      make(chan *pubsub.Event, 16),
-		topics: topics,
-	}
+	ch := &eventChannel{topics: topics}
 	self.channelsLock.Lock()
 	self.channels = append(self.channels, ch)
 	self.channelsLock.Unlock()
 
+	// the broker may send any number of retained messages during this
 	self.updateTopics(topicsToMqtt(topics), 1)
+
+	self.channelsLock.Lock()
+	ch.open()
+	self.channelsLock.Unlock()
 	return ch
 }
 
@@ -237,16 +266,29 @@ func (self *Subscriber) Close(channel <-chan *pubsub.Event) {
 	self.subscribeLock.Lock()
 	defer self.subscribeLock.Unlock()
 
-	var channels []eventChannel
+	var closing *eventChannel
+	var channels []*eventChannel
 	for _, ch := range self.channels {
-		if channel == chan *pubsub.Event(ch.C) {
-			self.updateTopics(topicsToMqtt(ch.topics), -1)
-			close(ch.C)
+		if channel == ch.C {
+			closing = ch
 		} else {
 			channels = append(channels, ch)
 		}
 	}
+	if closing == nil {
+		return
+	}
+
+	// The reader has stopped, so discard events until the channel is removed in
+	// case publishHandler is blocked on it.
+	go func() {
+		for range closing.C {
+		}
+	}()
 	self.channelsLock.Lock()
 	self.channels = channels
 	self.channelsLock.Unlock()
+	close(closing.C)
+
+	self.updateTopics(topicsToMqtt(closing.topics), -1)
 }
